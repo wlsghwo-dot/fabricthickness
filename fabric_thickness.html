@@ -251,7 +251,10 @@
 
     <div style="margin-top:8px">
       <label>원단 종류</label>
-      <select id="fabric"></select>
+      <label for="fabricSearch">원단 검색</label>
+      <input id="fabricSearch" type="search" placeholder="전체 카테고리에서 원단 이름 검색" autocomplete="off" />
+      <select id="fabric" aria-label="원단 종류" style="margin-top:8px"></select>
+      <div id="fabricSearchStatus" class="small muted" aria-live="polite"></div>
     </div>
 
     <div class="out" style="margin-top:12px">
@@ -585,7 +588,7 @@
     }
 
     function getStatus(limit, value){
-      if(!(value > 0)) return { cls:"no", label:"불가능" };
+      if(!(value > 0)) return { cls:"warn", label:"선택 필요" };
       if(value <= limit - 3) return { cls:"ok", label:"가능" };
       if(value <= limit) return { cls:"warn", label:"가능(간섭위험)" };
       return { cls:"no", label:"불가능" };
@@ -631,25 +634,66 @@
       return DATA.tubes.find(t=>t.name===name);
     }
 
-    function setCategory(cat){
-      document.querySelectorAll(".catbtn").forEach(el=>{
-        el.classList.toggle("active", el.dataset.cat===cat);
-      });
+    function markCategory(cat){
+      document.querySelectorAll(".catbtn").forEach(el=>el.classList.toggle("active", el.dataset.cat === cat));
+    }
 
+    function populateFabrics(cat, preserve){
+      const search = $("fabricSearch").value.trim().toLocaleLowerCase();
       const fSel = $("fabric");
+      const selected = preserve ? fSel.selectedOptions[0] : null;
+      const previous = selected ? selected.dataset.cat + "\u0000" + selected.value : "";
       fSel.innerHTML = "";
-
-      const items = DATA.groups[cat] || [];
-      items.forEach((it,i)=>{
-        const o = document.createElement("option");
-        o.value = it.original;
-        o.textContent = it.display;
-        if(i===0 || it.display===DATA.defaults.fabric_display) o.selected = true;
-        fSel.appendChild(o);
+      let count = 0;
+      const categories = search ? Object.keys(DATA.groups || {}) : [cat];
+      categories.forEach(group=>{
+        const items = (DATA.groups?.[group] || []).filter(it=>
+          !search || (it.display + " " + it.original).toLocaleLowerCase().includes(search)
+        );
+        if(!items.length) return;
+        const container = search ? document.createElement("optgroup") : fSel;
+        if(search){ container.label = group; fSel.appendChild(container); }
+        items.forEach(it=>{
+          const o = document.createElement("option");
+          o.value = it.original;
+          o.textContent = it.display;
+          o.dataset.cat = group;
+          if(group + "\u0000" + it.original === previous) o.selected = true;
+          container.appendChild(o);
+          count++;
+        });
       });
-
+      if(!count){
+        const o = document.createElement("option");
+        o.value = "";
+        o.textContent = "검색 결과가 없습니다.";
+        fSel.appendChild(o);
+      } else if(!preserve && !search){
+        const def = [...fSel.options].find(o=>o.textContent === DATA.defaults?.fabric_display);
+        if(def) def.selected = true;
+      }
+      fSel.disabled = !count;
+      $("fabricSearchStatus").textContent = search ? (count ? count + "개 원단 검색됨" : "검색 결과가 없습니다.") : "";
+      const active = fSel.selectedOptions[0]?.dataset.cat;
+      if(active) markCategory(active);
       recalc();
     }
+
+    function setCategory(cat){
+      $("fabricSearch").value = "";
+      markCategory(cat);
+      populateFabrics(cat, false);
+    }
+
+    $("fabricSearch").addEventListener("input", ()=>{
+      const cat = document.querySelector(".catbtn.active")?.dataset.cat;
+      populateFabrics(cat, true);
+    });
+    $("fabric").addEventListener("change", ()=>{
+      const cat = $("fabric").selectedOptions[0]?.dataset.cat;
+      if(cat) markCategory(cat);
+      recalc();
+    }, true);
 
     function init(){
       const tSel = $("tube");
@@ -682,8 +726,6 @@
       });
 
       setCategory(DATA.defaults.group);
-      renderTopLimitRows(0);
-      renderLimitRows(0);
 
       $("adminModal").classList.remove("show");
       $("adminLogin").style.display = "";
